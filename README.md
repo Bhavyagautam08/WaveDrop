@@ -1,72 +1,93 @@
-# WaveDrop
+<p align="center">
+  <img src="public/icon.svg" width="62" height="62" alt="">
+</p>
 
-Send a color photo from a speaker to a microphone. Each pixel plays as three consecutive tones, one each for red, green and blue. The receiver paints the picture one row at a time.
+<h1 align="center">WaveDrop</h1>
 
-![The WaveDrop sender with a sample alpine lake and the audio controls](docs/studio.png)
+<p align="center">
+  <strong>Play a photo through a speaker. Watch it appear on another screen, one row at a time.</strong>
+</p>
 
-## Try it locally
+<p align="center">
+  <a href="https://github.com/Bhavyagautam08/WaveDrop/actions/workflows/check.yml"><img alt="Build and tests" src="https://github.com/Bhavyagautam08/WaveDrop/actions/workflows/check.yml/badge.svg?branch=main"></a>
+  <a href="docs/rgb.md"><img alt="WaveDrop RGB v2" src="https://img.shields.io/badge/signal-RGB%20v2-2856e9"></a>
+  <a href="package.json"><img alt="Tested with Node.js 24" src="https://img.shields.io/badge/Node.js-24-28784b"></a>
+</p>
 
-Use Node.js 24 and npm. No database or login is needed for a transfer.
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#send-between-two-phones">Two phones</a> ·
+  <a href="#how-a-pixel-becomes-sound">How it works</a> ·
+  <a href="docs/setup.md">Setup and troubleshooting</a> ·
+  <a href="docs/rgb.md">Signal specification</a>
+</p>
+
+WaveDrop turns a picture into audible tones in your browser. A second device listens through its microphone and reconstructs the picture as a **96 × 72 PNG**. After both devices have cached the app, you can disconnect from the network and still send a photo.
+
+![WaveDrop showing the Alpine lake sample, audio monitor and 1 minute 56 second transfer time](docs/studio.png)
+
+## Quick start
+
+Use **Node.js 24** and npm. The sample photo works without an account, a database or a second device.
 
 ```sh
+git clone https://github.com/Bhavyagautam08/WaveDrop.git
+cd WaveDrop
 npm ci
 npm run build
 npm start
 ```
 
-Open [WaveDrop on localhost](http://127.0.0.1:3000). For an immediate demo, choose **Download WAV**, switch to **Receive**, then **Import WAV**. The decoder reads the audio and **Save PNG** exports the reconstructed photo.
+Open [127.0.0.1:3000](http://127.0.0.1:3000) and try the WAV demo.
 
-For development, run `npm run dev` for Vite and `npm run api` in another terminal for the optional API. Offline caching is enabled in the production build.
+1. Select **Download WAV** to encode the Alpine lake sample.
+2. Switch to **Receive**, choose **Import WAV** and open the downloaded file.
+3. Watch the image fill in, then select **Save PNG**.
 
-## Between two devices
+Import reads the samples directly, so you can try the decoder without playing two minutes of sound. To use your own photo, select **Change photo** and choose a JPEG, PNG, WebP or AVIF file up to 20 MiB.
 
-1. Serve the build at the root of an HTTPS site accessible from both devices. You can host just `dist/` for local-only history, or proxy the Express app for account sync. A phone cannot access your laptop's localhost. A plain HTTP LAN address generally won't have microphone permission.
-2. Open the app on both devices. On the receiver choose **Receive → Start listening**. Grant microphone permission and wait for **Listening**.
-3. On the sender choose **Change photo** or use the sample. Place its speaker near the receiver's microphone in a quiet room, use moderate volume and press **Start sending**. Keep both screens awake and the app in the foreground.
-4. Allow 54 seconds, then save the PNG on the receiver. Switch roles for the reverse direction.
+## Send between two phones
 
-The app caches the interface and audio code after the first successful production load. A useful demonstration is to load both copies, switch off networking, then send the photo. Audio carries the actual picture. Anyone who can hear the tones can also record them.
+Open the same [HTTPS deployment](docs/setup.md#two-device-setup) on both phones. Check that the timer on each reads **1:56**. An older **0:54** build uses an incompatible signal.
 
-### Testing on a private network
+| Receiver | Sender |
+| --- | --- |
+| Select **Receive → Start listening** and allow microphone access. | Choose the sample or select **Change photo**. |
+| Wait for **Listening**. The opening tones calibrate the receiver. | Place the speaker near the receiving microphone and press **Start sending** at moderate volume. |
+| Keep the app open as the 72 rows arrive. Select **Save PNG** when complete. | Keep the phone still and the screen awake for about 1 minute 56 seconds. |
 
-The server binds to loopback by default. To host directly on a trusted LAN, set `HOST` to the computer's LAN address in `.env` and point `TLS_CERT` and `TLS_KEY` at a PEM certificate and key outside the repository. The certificate must cover the name or IP used in the URL and be trusted by both devices. Restart with `npm start` and visit `https://<your-host>:3000` on each device. The network is only needed to load the app or sync optional metadata.
+Use a quiet room. Echoes, movement and microphone processing can shift colors or damage rows. Check the result on the receiving screen, since the sender only knows when playback ends.
 
-## How it works
+> [!NOTE]
+> Anyone within earshot can record and decode the tones. Use a photo you are comfortable sharing with people nearby.
 
-WaveDrop RGB v1 is a custom analog format inspired by slow-scan television. Both ends use the same format. It is incompatible with Robot 36.
+## How a pixel becomes sound
 
-- The sender fits the whole picture into **96 × 72** pixels with padding when needed. File metadata and transparency are discarded.
-- One byte maps to **1500 + 800 × value / 255 Hz**. A red pixel plays 2300 Hz, 1500 Hz, then 1500 Hz. Each tone lasts 2.5 ms. A separate pair of tones marks each new row.
-- An AudioWorklet collects microphone samples. A worker locates the row boundaries, estimates tone frequencies and reconstructs each RGB triple. WAV import goes through the same decoder.
-- The 54 seconds include the leader, 72 rows and a brief silent tail. Playback finishing on the sender only confirms that the sound played. The receiver may still have interference, missing rows or shifted colors.
+Take an orange pixel with RGB values **255, 165, 0**. WaveDrop plays three 5.5 ms tones in sequence. A higher channel value produces a higher frequency.
 
-Read the [signal specification](docs/rgb.md), [encoder](src/audio/protocol.ts), [decoder](src/audio/decoder.ts) and [WAV reader/writer](src/audio/wav.ts). The [React UI](src/App.tsx) uses hooks, TypeScript, Tailwind and the Web Audio API.
+![Waveform of an orange pixel. Red at 2300 Hz, green at 2017.65 Hz and blue at 1500 Hz, each lasting 5.5 milliseconds.](docs/pixel.svg)
 
-## Optional MERN backend
+The [encoder](src/audio/protocol.ts) fits the photo into a 96 × 72 frame, adds calibration tones and marks the start of each row. The receiver uses those references to estimate the difference between the two devices’ audio clocks. An [AudioWorklet](public/capture.js) collects samples while a [worker](src/audio/receiver.worker.ts) runs the [decoder](src/audio/decoder.ts) and sends each row to the canvas.
 
-Express serves the production UI, with MongoDB and Mongoose for optional accounts and recent transfers. For a local MongoDB instance, copy `.env.example` to `.env`, set `MONGODB_URI` and `JWT_SECRET`, then restart. Generate a fresh secret with the following command and keep it out of Git.
+| What travels over audio | WaveDrop RGB v2 |
+| --- | --- |
+| Picture | 6,912 pixels · 20,736 color tones |
+| Color frequencies | 1,500–2,300 Hz |
+| Row marker | 1,100 Hz followed by 2,600 Hz |
+| Time per pixel | 16.5 ms |
+| Full recording | 116.208 seconds including calibration and a silent tail |
 
-```sh
-node -p "require('node:crypto').randomBytes(32).toString('hex')"
-```
+The [signal specification](docs/rgb.md) explains timing, phase measurement and recovery after audio gaps. WaveDrop uses a custom analog format inspired by slow-scan television. It cannot receive Robot 36 or older WaveDrop RGB v1 recordings.
 
-Alternatively set just `JWT_SECRET` in `.env` and run `docker compose up --build`. Compose supplies the internal database URI and binds the app to the loopback interface.
+## Accounts and privacy
 
-Sign in through **History** when accounts are enabled. A browser tab holds the session token for up to 12 hours. Signed-in transfers send only direction and method. The API adds a timestamp and account ID. MongoDB expires records after approximately 30 days. The app shows up to 50 recent records, with a separate 50-entry history kept locally. Offline activity stays local. Photos, file names and audio are never sent to the API.
+The browser keeps up to 50 recent transfers locally. Optional sign-in syncs new transfer details through Express and MongoDB. The API stores direction, method, account ID and timestamp. Photos, filenames and audio stay on the devices.
 
-### Rolling rate limits
+See [account setup](docs/setup.md#accounts-and-history) for MongoDB, JWT configuration, Docker Compose and rate limits. If you just changed `.env`, **restart the backend** before using **Check again**.
 
-The [JavaScript middleware](server/slidingWindowRateLimiter.js) keeps a timestamp queue per client IP. It expires old timestamps on each request and returns HTTP 429 with a Retry-After header on overflow. Tests cover the exact cutoff, concurrent arrivals and idle client cleanup. Storage is per Node process and resets on restart. Behind a proxy, configure Express to trust only the specific proxy that sets the client address.
+## Development
 
-| API | Maximum accepted requests | Rolling window |
-| --- | ---: | ---: |
-| All API routes combined | 100 | 1 minute |
-| POST /api/login | 5 | 1 minute |
-| POST /api/register | 5 | 10 minutes |
-| GET /api/transfers | 60 | 1 minute |
-| POST /api/transfers | 20 | 1 minute |
-
-## Verification
+The app uses React, TypeScript, Tailwind CSS and Vite. Run `npm run dev` for the interface. For account features, start `npm run api` in another terminal. The production build includes the offline service worker.
 
 ```sh
 npm test
@@ -75,4 +96,4 @@ npx playwright install chromium
 npm run test:browser
 ```
 
-The browser suite runs muted. It exports and imports the sample, checks PNG dimensions and exercises offline microphone decoding in real time with a simulated capture device. The signal tests cover 44.1 and 48 kHz, noise, clock drift and dropped samples. These tests cannot establish real-world speaker-to-microphone quality. For that, repeat the two-device test in both directions and compare against the WAV round trip.
+[GitHub Actions](.github/workflows/check.yml) runs the same checks on pushes and pull requests. The muted browser suite tests the WAV demo, account history and a full offline transfer using a simulated microphone. See [testing and contributing](CONTRIBUTING.md) for physical-device checks and bug reports.
