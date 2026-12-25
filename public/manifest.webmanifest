@@ -1,0 +1,9 @@
+{
+  "name":"WaveDrop – Photo transfer through sound",
+  "short_name":"WaveDrop",
+  "start_url":"/",
+  "display":"standalone",
+  "theme_color":"#f5f7fc",
+  "background_color":"#f5f7fc",
+  "icons":[{"src":"/icon.svg","type":"image/svg+xml","sizes":"any"}]
+}

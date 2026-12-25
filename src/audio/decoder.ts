@@ -89,6 +89,7 @@ export class Decoder {
   private marker = -1;
   private line = 0;
   private missed = 0;
+  private consecutiveMisses = 0;
   private period: number;
   private readonly readTone: ReturnType<typeof makeToneReader>;
   private readonly template: { real: number[]; imag: number[]; half: number };
@@ -138,12 +139,12 @@ export class Decoder {
       while (
         this.locked &&
         !this.complete &&
-        this.length >= this.marker + this.ms(ROW_MS - SYNC_MS + 7)
+        this.length >= this.marker + this.ms(ROW_MS - SYNC_MS + 75)
       ) {
         this.decodeRow();
       }
       const drop = this.locked
-        ? this.marker - this.ms(24)
+        ? this.marker - this.ms(90)
         : this.scan - this.ms(205);
       if (drop > this.ms(100)) {
         this.samples.copyWithin(0, drop, this.length);
@@ -208,19 +209,33 @@ export class Decoder {
     return best;
   }
 
+  private locateRow() {
+    // A phone may drop or insert a block of samples when its capture buffer
+    // changes. Search both sides of the prediction before declaring a loss.
+    for(let distance=0;distance<=64;distance+=2) {
+      for(const sign of distance===0?[1]:[-1,1]){
+        const at=this.marker+sign*this.ms(distance)
+        if(!this.present(at,-9,7,SYNC)||!this.present(at,2,4,PORCH))continue
+        const candidate=this.align(at)
+        if(this.present(candidate,-10,8,SYNC)&&this.present(candidate,1,6,PORCH))return candidate
+      }
+    }
+    return null
+  }
+
   private decodeRow() {
     if (this.line > 0) {
-      const candidate = this.align(this.marker);
-      if (
-        this.present(candidate, -10, 8, SYNC) &&
-        this.present(candidate, 1, 6, PORCH)
-      ) {
+      const candidate = this.locateRow()
+      if (candidate!==null) {
         // Track small clock errors without letting one noisy marker reset the clock.
-        this.period += (candidate - this.marker) * 0.15;
+        const delta=candidate-this.marker
+        if(Math.abs(delta)<this.ms(1)) this.period += delta * 0.15;
+        else this.missed++
+        this.consecutiveMisses=0
         this.marker = candidate;
       } else {
         this.missed++;
-        if (this.missed >= 4)
+        if (++this.consecutiveMisses >= 4)
           throw new Error(
             "Signal lost. Move the devices closer and restart the transfer.",
           );

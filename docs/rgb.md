@@ -27,4 +27,4 @@ Repeat the row marker and payload 72 times. The image ends at 53.88 s. WAV playb
 3. For each component, measure phase in two overlapping windows around the middle of its tone. Subtract the expected phase change for 1900 Hz. The remaining rotation divided by the time between windows gives the frequency offset in cycles per second.
 4. Map each estimate back to a byte. Assemble the three bytes into an opaque pixel and emit one completed row at a time.
 
-The receiver uses its predicted timing when a marker is missing and stops after four missed markers. A completed scan does not guarantee an error-free photo. Echo, movement, automatic mic processing and other sounds can distort colors. The signal is audible and anyone within earshot can record or decode it.
+The receiver searches up to 64 ms either side of the expected row boundary to recover after audio gaps. It uses predicted timing if a marker is missing and stops after four consecutive missed markers. A completed scan does not guarantee an error-free photo. Echo, movement, automatic mic processing and other sounds can distort colors. The signal is audible and anyone within earshot can record or decode it.
