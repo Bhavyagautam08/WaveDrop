@@ -95,3 +95,21 @@ test("does not lock onto silence or accept malformed audio", () => {
   expect(() => readWav(new ArrayBuffer(40))).toThrow();
   expect(() => encode(new Uint8ClampedArray(4))).toThrow();
 });
+
+test("a 20 ms audio dropout only affects the interrupted row", () => {
+  const data = encode(pixels);
+  const drop = 48000 * 10;
+  data.copyWithin(drop, drop + 960);
+  let affected = 0;
+  const decoder = new Decoder(48000, ({ y, rgba }) => {
+    if (
+      rgba.some(
+        (channel, i) => Math.abs(channel - pixels[y * WIDTH * 4 + i]) > 5,
+      )
+    )
+      affected++;
+  });
+  decoder.push(data);
+  expect(decoder.complete).toBe(true);
+  expect(affected).toBe(1);
+});

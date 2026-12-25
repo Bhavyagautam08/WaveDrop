@@ -212,26 +212,31 @@ export class Decoder {
   private locateRow() {
     // A phone may drop or insert a block of samples when its capture buffer
     // changes. Search both sides of the prediction before declaring a loss.
-    for(let distance=0;distance<=64;distance+=2) {
-      for(const sign of distance===0?[1]:[-1,1]){
-        const at=this.marker+sign*this.ms(distance)
-        if(!this.present(at,-9,7,SYNC)||!this.present(at,2,4,PORCH))continue
-        const candidate=this.align(at)
-        if(this.present(candidate,-10,8,SYNC)&&this.present(candidate,1,6,PORCH))return candidate
+    for (let distance = 0; distance <= 64; distance += 2) {
+      for (const sign of distance === 0 ? [1] : [-1, 1]) {
+        const at = this.marker + sign * this.ms(distance);
+        if (!this.present(at, -9, 7, SYNC) || !this.present(at, 2, 4, PORCH))
+          continue;
+        const candidate = this.align(at);
+        if (
+          this.present(candidate, -10, 8, SYNC) &&
+          this.present(candidate, 1, 6, PORCH)
+        )
+          return candidate;
       }
     }
-    return null
+    return null;
   }
 
   private decodeRow() {
     if (this.line > 0) {
-      const candidate = this.locateRow()
-      if (candidate!==null) {
+      const candidate = this.locateRow();
+      if (candidate !== null) {
         // Track small clock errors without letting one noisy marker reset the clock.
-        const delta=candidate-this.marker
-        if(Math.abs(delta)<this.ms(1)) this.period += delta * 0.15;
-        else this.missed++
-        this.consecutiveMisses=0
+        const delta = candidate - this.marker;
+        if (Math.abs(delta) < this.ms(1)) this.period += delta * 0.15;
+        else this.missed++;
+        this.consecutiveMisses = 0;
         this.marker = candidate;
       } else {
         this.missed++;
