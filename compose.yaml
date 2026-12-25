@@ -1,0 +1,22 @@
+services:
+  app:
+    build: .
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      MONGODB_URI: mongodb://mongo:27017/wavedrop
+      JWT_SECRET: ${JWT_SECRET:?Provide a random JWT_SECRET in .env}
+    depends_on:
+      mongo:
+        condition: service_healthy
+  mongo:
+    image: mongo:8
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.runCommand({ping:1}).ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    volumes:
+      - records:/data/db
+volumes:
+  records:

@@ -9,7 +9,8 @@ export default defineConfig({
     viewport: { width: 1440, height: 940 },
   },
   webServer: {
-    command: "npm run preview -- --host 127.0.0.1 --port 4174 --strictPort",
+    command: "npm start",
+    env: { HOST: "127.0.0.1", PORT: "4174", MONGODB_URI: "", JWT_SECRET: "" },
     url: "http://127.0.0.1:4174",
     reuseExistingServer: !process.env.CI,
   },
