@@ -1,0 +1,19 @@
+// Never route the receiver microphone back to the speaker.
+class Capture extends AudioWorkletProcessor {
+  samples = new Float32Array(2048);
+  used = 0;
+  process(inputs) {
+    const channel = inputs[0]?.[0];
+    if (!channel) return true;
+    for (const sample of channel) {
+      this.samples[this.used++] = sample;
+      if (this.used === this.samples.length) {
+        this.port.postMessage(this.samples, [this.samples.buffer]);
+        this.samples = new Float32Array(2048);
+        this.used = 0;
+      }
+    }
+    return true;
+  }
+}
+registerProcessor("capture", Capture);

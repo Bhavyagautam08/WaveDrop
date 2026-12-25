@@ -18,7 +18,7 @@ RGB(255, 165, 0) → 2300 Hz → 2017.65 Hz → 1500 Hz
 | Row payload | 96 consecutive R, G, B triples | 720 ms |
 | Tail | Silence for decoder lookahead | 120 ms |
 
-Repeat the row marker and payload 72 times. The image ends at 54 s. WAV playback including the tail takes 54.12 s. All dimensions and times are fixed for this version. There is no network handshake, hidden picture, file name or alpha channel in the signal.
+Repeat the row marker and payload 72 times. The image ends at 53.88 s. WAV playback including the tail takes 54 s. All dimensions and times are fixed for this version. There is no network handshake, hidden picture, file name or alpha channel in the signal.
 
 ## Receiving
 
