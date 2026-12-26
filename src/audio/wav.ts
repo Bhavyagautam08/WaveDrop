@@ -1,4 +1,4 @@
-import { checkRate } from "./protocol.ts";
+import { checkRate, DURATION_MS } from "./protocol.ts";
 
 // PCM16 mono, little endian. The WAV contains the same samples sent to the speaker.
 export function writeWav(pcm: Float32Array, rate: number) {
@@ -59,8 +59,11 @@ export function readWav(buffer: ArrayBuffer) {
     }
     if (tag === "data" && rate) {
       const frames = Math.floor(size / (channels * 2));
-      if (frames > rate * 120)
-        throw new Error("Choose a recording under two minutes.");
+      // Leave room for starting the recorder before the 116-second scan.
+      if (frames > rate * (Math.ceil(DURATION_MS / 1000) + 30))
+        throw new Error(
+          "Choose a recording with at most 30 seconds of extra audio.",
+        );
       const pcm = new Float32Array(frames);
       for (let i = 0; i < frames; i++) {
         const offset = at + i * 2 * channels;

@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { type Frame } from "./audio/session";
 import {
-  FRAME_MS,
+  DURATION_MS,
   LEADER_MS,
   ROW_MS,
   WIDTH,
@@ -34,7 +34,7 @@ export function Signal({
   meter: number[];
   receiving: boolean;
 }) {
-  const offset = progress * FRAME_MS - LEADER_MS;
+  const offset = progress * DURATION_MS - LEADER_MS;
   const row = Math.max(0, Math.floor(offset / ROW_MS));
   const index = Math.max(
     0,

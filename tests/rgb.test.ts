@@ -2,6 +2,10 @@ import { expect, test } from "vitest";
 import { Decoder } from "../src/audio/decoder";
 import {
   encode,
+  CHANNEL_MS,
+  LEADER_MS,
+  SYNC_MS,
+  PORCH_MS,
   FRAME_MS,
   TAIL_MS,
   HEIGHT,
@@ -37,7 +41,8 @@ test("each channel maps independently into the audio band", () => {
     2300,
   ]);
   for (let i = 0; i < 256; i++) expect(toByte(toHz(i))).toBe(i);
-  expect(FRAME_MS + TAIL_MS).toBe(54000);
+  expect(CHANNEL_MS).toBe(5.5);
+  expect(FRAME_MS + TAIL_MS).toBe(116208);
 });
 
 test("the first pixel is red, then green, then blue on the wire", () => {
@@ -45,11 +50,11 @@ test("the first pixel is red, then green, then blue on the wire", () => {
   input.set([0, 128, 255, 255]);
   const samples = encode(input);
   for (const [index, value] of [0, 128, 255].entries()) {
-    const start = 620 * 48 + index * 120;
+    const start = (LEADER_MS + SYNC_MS + PORCH_MS + index * CHANNEL_MS) * 48;
     // Derive frequency directly from the recurrence for a sinusoid, independent of Decoder.
     let ratio = 0,
       energy = 0;
-    for (let i = start + 1; i < start + 119; i++) {
+    for (let i = start + 1; i < start + CHANNEL_MS * 48 - 1; i++) {
       ratio += samples[i] * (samples[i - 1] + samples[i + 1]);
       energy += samples[i] ** 2;
     }
@@ -70,20 +75,43 @@ test.each([44100, 48000])(
   },
 );
 
-test("tolerates leading silence, lower gain, noise and clock drift", () => {
+test.each([
+  [1.0015, 48000],
+  [0.9985, 44100],
+])(
+  "calibrates noise and a 3 ms reflection at playback speed %f and capture rate %i",
+  (speed, rate) => {
+    const source = encode(pixels);
+    const offset = 130203;
+    const step = (speed * 48000) / rate;
+    const data = new Float32Array(offset + Math.ceil(source.length / step));
+    function sample(t: number) {
+      const j = Math.floor(t);
+      return (source[j] ?? 0) * (1 - (t - j)) + (source[j + 1] ?? 0) * (t - j);
+    }
+    let seed = 97;
+    for (let i = offset; i < data.length; i++) {
+      const t = (i - offset) * step;
+      seed = (1664525 * seed + 1013904223) >>> 0;
+      data[i] =
+        sample(t) * 0.3 +
+        0.06 * sample(t - 144) +
+        0.016 * (seed / 2 ** 32 - 0.5);
+    }
+    expect(receive(data, rate)).toBeLessThan(1);
+  },
+);
+
+test("one damaged calibration tone is tolerated but two missing pilots prevent lock", () => {
   const source = encode(pixels);
-  const offset = 130203;
-  const data = new Float32Array(offset + source.length);
-  let seed = 97;
-  for (let i = offset; i < data.length; i++) {
-    const t = (i - offset) * 1.00015;
-    const j = Math.floor(t);
-    const sample =
-      (source[j] ?? 0) * (1 - (t - j)) + (source[j + 1] ?? 0) * (t - j);
-    seed = (1664525 * seed + 1013904223) >>> 0;
-    data[i] = sample * 0.3 + 0.016 * (seed / 2 ** 32 - 0.5);
-  }
-  expect(receive(data, 48000)).toBeLessThan(4);
+  source.fill(0, 100 * 48, 200 * 48);
+  expect(receive(source, 48000)).toBeLessThan(1);
+  source.fill(0, 200 * 48, 300 * 48);
+  const decoder = new Decoder(48000, () => {
+    throw new Error("unexpected row");
+  });
+  decoder.push(source.subarray(0, 48000 * 3));
+  expect(decoder.locked).toBe(false);
 });
 
 test("does not lock onto silence or accept malformed audio", () => {

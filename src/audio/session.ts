@@ -1,4 +1,4 @@
-import { FRAME_MS, encode } from "./protocol";
+import { DURATION_MS, encode } from "./protocol";
 import type { ScanLine } from "./decoder";
 
 export type Frame = { name: string; url: string; pixels: Uint8ClampedArray };
@@ -58,7 +58,7 @@ export class Session {
       const tick = () => {
         if (this.stopped) return;
         this.events.progress(
-          Math.min(1, ((context.currentTime - start) * 1000) / FRAME_MS),
+          Math.min(1, ((context.currentTime - start) * 1000) / DURATION_MS),
         );
         this.frame = requestAnimationFrame(tick);
       };
@@ -82,7 +82,14 @@ export class Session {
       worker.onmessage = ({ data }) => {
         if (this.stopped) return;
         if (data.line) this.events.line(data.line);
-        if (data.locked) this.events.status("Receiving");
+        if (data.locked) {
+          this.events.status("Receiving");
+          clearTimeout(this.timeout);
+          this.timeout = window.setTimeout(
+            () => this.finish("Signal interrupted. Play the photo again."),
+            DURATION_MS + 10000,
+          );
+        }
         if (data.done || data.error) this.finish(data.error);
       };
       if (file) {

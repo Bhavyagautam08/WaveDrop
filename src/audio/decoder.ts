@@ -2,6 +2,8 @@ import {
   CENTER,
   CHANNEL_MS,
   HEIGHT,
+  LEADER,
+  LEADER_MS,
   PORCH,
   PORCH_MS,
   ROW_MS,
@@ -13,6 +15,10 @@ import {
 } from "./protocol.ts";
 
 const TAU = Math.PI * 2;
+// Read near the end of each 5.5 ms tone, after short reflections have settled.
+// The two windows together span 2.32 ms, leaving 0.24 ms before the next tone.
+const READ_AT_MS = CHANNEL_MS - 1.4;
+const LOOKBACK_MS = LEADER_MS - LEADER[0][1];
 export type ScanLine = {
   y: number;
   rgba: Uint8ClampedArray;
@@ -44,19 +50,24 @@ function power(
     : (2 * (a * a + b * b - coefficient * a * b)) / (count * energy);
 }
 
-// Measure phase at two points inside one channel. After mixing down by 1900 Hz,
+// Measure phase at two points inside one tone. After mixing down by the reference,
 // the remaining phase change measures the difference from that center frequency.
-function makeToneReader(rate: number) {
-  const gap = Math.round(rate * 0.0008);
-  const radius = Math.round(rate * 0.00076);
+function makeToneReader(
+  rate: number,
+  reference = CENTER,
+  gapMs = 0.8,
+  radiusMs = 0.76,
+) {
+  const gap = Math.round((rate * gapMs) / 1000);
+  const radius = Math.round((rate * radiusMs) / 1000);
   const cos: number[] = [],
     sin: number[] = [];
   for (let i = -radius; i <= radius; i++) {
     const window = 0.5 + 0.5 * Math.cos((Math.PI * i) / radius);
-    cos.push(window * Math.cos((TAU * CENTER * i) / rate));
-    sin.push(-window * Math.sin((TAU * CENTER * i) / rate));
+    cos.push(window * Math.cos((TAU * reference * i) / rate));
+    sin.push(-window * Math.sin((TAU * reference * i) / rate));
   }
-  const offset = (TAU * CENTER * gap) / rate;
+  const offset = (TAU * reference * gap) / rate;
   const c = Math.cos(offset),
     s = Math.sin(offset);
   return (pcm: Float32Array, middle: number) => {
@@ -76,7 +87,7 @@ function makeToneReader(rate: number) {
     const re = ar * br + ai * bi,
       im = ar * bi - ai * br;
     const phase = Math.atan2(im * c - re * s, re * c + im * s);
-    return toByte(CENTER + (phase * rate) / (TAU * gap));
+    return reference + (phase * rate) / (TAU * gap);
   };
 }
 
@@ -91,6 +102,7 @@ export class Decoder {
   private missed = 0;
   private consecutiveMisses = 0;
   private period: number;
+  private speed = 1;
   private readonly readTone: ReturnType<typeof makeToneReader>;
   private readonly template: { real: number[]; imag: number[]; half: number };
 
@@ -100,7 +112,7 @@ export class Decoder {
   ) {
     checkRate(rate);
     this.samples = new Float32Array(rate * 2);
-    this.scan = this.ms(205);
+    this.scan = this.ms(LOOKBACK_MS);
     this.period = this.ms(ROW_MS);
     this.readTone = makeToneReader(rate);
     // A phase-continuous matched filter locates the 1100 -> 2600 Hz transition.
@@ -145,7 +157,7 @@ export class Decoder {
       }
       const drop = this.locked
         ? this.marker - this.ms(90)
-        : this.scan - this.ms(205);
+        : this.scan - this.ms(LOOKBACK_MS);
       if (drop > this.ms(100)) {
         this.samples.copyWithin(0, drop, this.length);
         this.length -= drop;
@@ -173,7 +185,7 @@ export class Decoder {
   }
 
   private findLeader() {
-    // The tail of the leader is distinctive even if a phone took time to open its mic.
+    // Find the first row marker, then check the calibration tones before locking.
     for (; this.scan + this.ms(11) <= this.length; this.scan += this.ms(1)) {
       if (
         this.present(this.scan, -9, 7, SYNC) &&
@@ -181,10 +193,45 @@ export class Decoder {
         this.present(this.scan, -60, 24, CENTER) &&
         this.present(this.scan, -200, 22, SYNC)
       ) {
-        this.marker = this.align(this.scan);
+        const marker = this.align(this.scan);
+        const speed = this.calibrate(marker);
+        if (speed === null) continue;
+        this.speed = speed;
+        this.period = (this.rate * ROW_MS) / (1000 * speed);
+        this.marker = marker;
         return;
       }
     }
+  }
+
+  // Faster playback raises pitch and shortens rows by the same factor. The
+  // long reference tones give a precise estimate before the very first pixel.
+  private calibrate(marker: number) {
+    let offset = -LEADER_MS - SYNC_MS;
+    const estimates: number[] = [];
+    for (const [index, [hz, duration]] of LEADER.entries()) {
+      const middle = marker + this.ms(offset + duration / 2);
+      offset += duration;
+      if (index === 0 || hz === SYNC) continue;
+      if (!this.present(middle, -20, 40, hz)) continue;
+      const measured = makeToneReader(
+        this.rate,
+        hz,
+        40,
+        8,
+      )(this.samples, middle);
+      const speed = measured / hz;
+      if (Math.abs(speed - 1) <= 0.003) estimates.push(speed);
+    }
+    // Require two agreeing references. A single damaged pilot cannot set the
+    // clock, and older 2.5 ms signals lack both band-edge pilots.
+    const agreeing = estimates.filter((value, index) =>
+      estimates.some(
+        (other, i) => i !== index && Math.abs(other - value) < 0.0003,
+      ),
+    );
+    if (agreeing.length < 2) return null;
+    return agreeing.reduce((sum, value) => sum + value, 0) / agreeing.length;
   }
 
   private align(estimate: number) {
@@ -247,13 +294,14 @@ export class Decoder {
       }
     }
     const rgba = new Uint8ClampedArray(WIDTH * 4);
-    const start = this.marker + this.ms(PORCH_MS);
-    const width = (this.period * CHANNEL_MS) / ROW_MS;
+    const samplesPerMs = this.period / ROW_MS;
+    const start = this.marker + (PORCH_MS + READ_AT_MS) * samplesPerMs;
+    const width = samplesPerMs * CHANNEL_MS;
     for (let x = 0; x < WIDTH; x++) {
       for (let channel = 0; channel < 3; channel++)
-        rgba[x * 4 + channel] = this.readTone(
-          this.samples,
-          start + (x * 3 + channel + 0.5) * width,
+        rgba[x * 4 + channel] = toByte(
+          this.readTone(this.samples, start + (x * 3 + channel) * width) /
+            this.speed,
         );
       rgba[x * 4 + 3] = 255;
     }

@@ -15,16 +15,22 @@ import {
   Mic,
   Radio,
   Square,
+  UserRound,
   Volume2,
   X,
 } from "lucide-react";
-import { HEIGHT, WIDTH, encode } from "./audio/protocol";
+import { DURATION_MS, HEIGHT, WIDTH, encode } from "./audio/protocol";
 import { Session, type Frame } from "./audio/session";
 import { writeWav } from "./audio/wav";
 import { openImage, saveFile } from "./image";
 import { Signal, levels } from "./Signal";
-import { Dialog, Guide, TransferHistory } from "./Dialogs";
-import { record, type Mode } from "./history";
+import { Account, Dialog, Guide, TransferHistory } from "./Dialogs";
+import { record, useSignedIn, type Mode } from "./history";
+
+function clock(progress: number) {
+  const seconds = Math.floor((progress * DURATION_MS) / 1000);
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
 
 type Status =
   | "Ready"
@@ -43,9 +49,9 @@ export default function App() {
   const [error, setError] = useState("");
   const [working, setWorking] = useState(true);
   const [meter, setMeter] = useState<number[]>([]);
-  const [popup, setPopup] = useState<"guide" | "history" | "preview" | null>(
-    null,
-  );
+  const [popup, setPopup] = useState<
+    "guide" | "history" | "preview" | "account" | null
+  >(null);
   const [dragging, setDragging] = useState(false);
   const [missed, setMissed] = useState(0);
   const picture = useRef<HTMLInputElement>(null);
@@ -55,7 +61,8 @@ export default function App() {
   const receiving = mode === "Receive";
   const complete = status === "Complete";
   const busy = !(complete || status === "Ready");
-  const seconds = Math.floor(progress * 54);
+  const signedIn = useSignedIn();
+  const accountLabel = signedIn ? "Account" : "Sign in";
 
   useEffect(() => {
     void choose();
@@ -144,7 +151,7 @@ export default function App() {
         : "The full scan is ready. Save the reconstructed image as a PNG."
       : busy
         ? "Keep the devices close and this screen open while the signal plays."
-        : "Start listening here, then play the photo on the sending device."
+        : "Start listening here, then play the photo. The first tones calibrate the receiver automatically."
     : complete
       ? "Playback finished. Check the photo on the receiving device."
       : busy
@@ -165,9 +172,16 @@ export default function App() {
               <span>History</span>
             </button>
             <div className="divider" />
-            <button onClick={() => setPopup("guide")}>
+            <button onClick={() => setPopup("guide")} aria-label="How it works">
               <CircleHelp size={18} />
-              How it works
+              <span>How it works</span>
+            </button>
+            <button
+              className="accountButton"
+              onClick={() => setPopup("account")}
+            >
+              <UserRound size={17} />
+              {accountLabel}
             </button>
           </nav>
         </div>
@@ -341,9 +355,9 @@ export default function App() {
                 receiving={receiving}
               />
               <div className="clock">
-                <span>0:{String(seconds).padStart(2, "0")}</span>
+                <span>{clock(progress)}</span>
                 <span>{busy ? Math.round(progress * 100) + "%" : ""}</span>
-                <span>0:54</span>
+                <span>{clock(1)}</span>
               </div>
             </div>
             <dl>
@@ -439,13 +453,17 @@ export default function App() {
               ? "How it works"
               : popup === "history"
                 ? "Transfer history"
-                : "Photo preview"
+                : popup === "account"
+                  ? accountLabel
+                  : "Photo preview"
           }
         >
           {popup === "guide" ? (
             <Guide />
           ) : popup === "history" ? (
-            <TransferHistory />
+            <TransferHistory openAccount={() => setPopup("account")} />
+          ) : popup === "account" ? (
+            <Account close={() => setPopup(null)} />
           ) : (
             <img
               className="preview"

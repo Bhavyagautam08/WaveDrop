@@ -1,18 +1,27 @@
-// WaveDrop RGB v1. Durations are in milliseconds. The frames carry no file metadata.
+// WaveDrop RGB v2. Durations are in milliseconds. The frames carry no file metadata.
 export const WIDTH = 96;
 export const HEIGHT = 72;
-export const CHANNEL_MS = 2.5;
-export const LEADER_MS = 600;
+export const CHANNEL_MS = 5.5;
 export const SYNC_MS = 12;
 export const PORCH_MS = 8;
 export const ROW_MS = SYNC_MS + PORCH_MS + WIDTH * 3 * CHANNEL_MS;
-export const FRAME_MS = LEADER_MS + HEIGHT * ROW_MS;
 export const TAIL_MS = 120;
 export const LOW = 1500;
 export const HIGH = 2300;
 export const SYNC = 1100;
 export const PORCH = 2600;
 export const CENTER = 1900;
+// A warm-up, two calibration tones, sync and a final reference tone.
+export const LEADER = [
+  [CENTER, 100],
+  [LOW, 100],
+  [HIGH, 100],
+  [SYNC, 150],
+  [CENTER, 150],
+] as const;
+export const LEADER_MS = LEADER.reduce((sum, [, ms]) => sum + ms, 0);
+export const FRAME_MS = LEADER_MS + HEIGHT * ROW_MS;
+export const DURATION_MS = FRAME_MS + TAIL_MS;
 
 export function toHz(value: number) {
   return LOW + (value * (HIGH - LOW)) / 255;
@@ -35,9 +44,7 @@ export function encode(rgba: Uint8ClampedArray, rate = 48000) {
   checkRate(rate);
   if (rgba.length !== WIDTH * HEIGHT * 4)
     throw new Error("Unexpected image dimensions.");
-  const pcm = new Float32Array(
-    Math.round((rate * (FRAME_MS + TAIL_MS)) / 1000),
-  );
+  const pcm = new Float32Array(Math.round((rate * DURATION_MS) / 1000));
   let phase = 0;
   let time = 0;
   let cursor = 0;
@@ -52,9 +59,7 @@ export function encode(rgba: Uint8ClampedArray, rate = 48000) {
       if (phase > 2 * Math.PI) phase -= 2 * Math.PI;
     }
   }
-  tone(CENTER, 300);
-  tone(SYNC, 150);
-  tone(CENTER, 150);
+  for (const [hz, ms] of LEADER) tone(hz, ms);
   let pixel = 0;
   for (let row = 0; row < HEIGHT; row++) {
     tone(SYNC, SYNC_MS);

@@ -11,7 +11,9 @@ self.onmessage = ({ data }) => {
       decoder = receiver(rate);
       decoder.push(pcm);
       if (!decoder.complete)
-        throw new Error("No complete WaveDrop RGB signal found in this WAV.");
+        throw new Error(
+          "No complete WaveDrop RGB v2 signal found. Use a WAV from the updated sender.",
+        );
     } else if (data.rate) {
       decoder = receiver(data.rate);
     } else {
